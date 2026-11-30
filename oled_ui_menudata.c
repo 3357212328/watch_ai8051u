@@ -318,6 +318,8 @@ MenuItem xdata MoreMenuItems[] = {
     /* Torch: the radio box is the live state, the 20 ms power tick
      * drives P5.1 from this flag. HOME also switches it off. */
     {(char code *)"Torch", NULL, NULL, &Watch_TorchFlag, (const uint8_t code *)0, 0.0f},
+    /* Photos: 128x64 frames burned into the optional W25Q64. */
+    {(char code *)"Photos", Watch_OpenPhotos, NULL, (unsigned char edata *)0, (const uint8_t code *)0, 0.0f},
     {(char code *)0, NULL, NULL, (unsigned char edata *)0, (const uint8_t code *)0, 0.0f}
 };
 

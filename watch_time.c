@@ -35,12 +35,12 @@ static unsigned char xdata WtDev;     /* last DeviceState */
  * per day the clock runs FAST; negative means it runs slow. Pick it by
  * timing the watch against a reference for a few hours:
  *     trim = (watch - reference) in seconds * 86400 / elapsed seconds
- * then rebuild and reflash. Compile-time only: this build fills the 64K
- * code space, so there is no EEPROM sector left to keep a run-time value
- * in, and the RTC state is lost at power off anyway. |trim| should be 2
- * or more; the nudge period is 86400/|trim| seconds and must fit in 16
- * bits. The RC drift is temperature dependent, so a constant trim buys
- * roughly a 3x improvement, not perfection. */
+ * then rebuild and reflash. Compile-time only: the one reserved sector
+ * (0xFE00, 512 B) holds the settings record and its layout has no trim
+ * field yet, so a run-time calibration would need a format change.
+ * |trim| should be 2 or more; the nudge period is 86400/|trim| seconds
+ * and must fit in 16 bits. The RC drift is temperature dependent, so a
+ * constant trim buys roughly a 3x improvement, not perfection. */
 #ifndef WATCH_TRIM_SPD
 #define WATCH_TRIM_SPD 0
 #endif
@@ -139,9 +139,12 @@ void WatchTime_Init(void)
 #if WATCH_USE_X32K
     {
         /* ENX32K + GAIN32K, then give the crystal time to start. A
-         * 32.768 kHz blank can take close to a second on a cold board. */
+         * 32.768 kHz blank can take several hundred ms on a cold board,
+         * so the wait is generous (~1.5 s at 40 MHz, about 10 cycles
+         * per iteration). This runs before the panel is initialised,
+         * so enabling the crystal costs that delay at every boot. */
         X32KCR = 0xC0;
-        timeout = 400000UL;         /* ~1 s at 40 MHz */
+        timeout = 6000000UL;
         while (timeout != 0UL)
         {
             if ((X32KCR & 0x01) != 0)

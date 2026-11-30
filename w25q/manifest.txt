@@ -1,0 +1,14 @@
+W25Q photo pack for the AI8051U watch
+source: built-in demo frames
+frames: 4 of 16
+
+watch_data.bin        24576 B  burn at 0x000000
+sector1_header.bin      4096 B  burn at 0x001000
+sector2_5_photos.bin   16384 B  burn at 0x002000
+sector0_settings.bin    4096 B  burn at 0x000000 (factory settings)
+
+slot  address   crc16  name
+   0  0x002000  0xF0E9  demo_title
+   1  0x002400  0x3DB8  demo_rings
+   2  0x002800  0xDF6E  demo_grid
+   3  0x002C00  0x2FD4  demo_dither

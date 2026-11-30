@@ -152,6 +152,26 @@ static uint8_t RTC_BinToBcd(uint8_t v)
     return (uint8_t)(((v / 10) << 4) | (v % 10));
 }
 
+/* 1 when the chip itself says its time is not trustworthy: the DS3231
+ * oscillator-stop flag (status 0x0F bit7) or the CH bit of a DS1307
+ * style seconds register (bit7). A bus error is not a verdict, so it
+ * reports 0 and the caller decides. Without this check a DS3231 that
+ * lost its backup cell would be believed at 2000-01-01 00:00. */
+static uint8_t RTC_TimeInvalid(uint8_t secRaw)
+{
+    uint8_t st;
+
+    if (rtc_type == WATCH_RTC_DS3231)
+    {
+        if (Watch_RTC_ReadRegs(RTC_REG_STATUS, &st, 1) != 0)
+        {
+            return 0;
+        }
+        return (uint8_t)((st & 0x80U) != 0U);
+    }
+    return (uint8_t)((secRaw & 0x80U) != 0U);
+}
+
 uint8_t Watch_RTC_Probe(void)
 {
     RTC_BusInit();
@@ -272,8 +292,13 @@ uint8_t Watch_RTC_Read(WatchTime *t)
     {
         return 1;
     }
-    /* Bit7 of the seconds register is the oscillator-stop / CH flag on
-     * DS3231 and must be masked before BCD conversion. */
+    /* Bit7 of the seconds register is the CH flag on DS1307 style
+     * parts; on the DS3231 the same bit is unused and the oscillator
+     * stop flag lives in the status register instead. */
+    if (RTC_TimeInvalid(raw[0]) != 0)
+    {
+        return 1;
+    }
     sec = RTC_BcdToBin((uint8_t)(raw[0] & 0x7F));
     min = RTC_BcdToBin((uint8_t)(raw[1] & 0x7F));
     hour = raw[2];
@@ -345,9 +370,13 @@ uint8_t Watch_RTC_Write(const WatchTime *t)
     }
     if (rtc_type == WATCH_RTC_DS3231)
     {
-        /* Clear OSF so the next probe does not report "time lost". */
+        /* Clear only OSF: keep EN32kHz and the alarm flags as they are. */
         raw[0] = 0x00;
-        Watch_RTC_WriteRegs(RTC_REG_STATUS, raw, 1);
+        if (Watch_RTC_ReadRegs(RTC_REG_STATUS, raw, 1) == 0)
+        {
+            raw[0] = (uint8_t)(raw[0] & 0x7FU);
+            Watch_RTC_WriteRegs(RTC_REG_STATUS, raw, 1);
+        }
     }
     return 0;
 }

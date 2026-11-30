@@ -31,7 +31,8 @@
 static uint8_t xdata FlashOk;
 
 /* One full-duplex byte at clk/4 (10 MHz at 40 MHz core). The guard
- * caps the wait at ~50 us: a dead SPI bus must not stop the boot. */
+ * caps the wait at a few hundred microseconds: a dead SPI bus must not
+ * stop the boot. */
 static uint8_t Flash_Xfer(uint8_t out)
 {
     uint16_t guard;
@@ -203,4 +204,84 @@ uint8_t Watch_FlashEraseSector(uint32_t addr)
     FLASH_CS = 1;
 
     return Flash_WaitBusy();
+}
+
+/* ------------------------------------------------------------------ */
+/* Photo pack                                                          */
+/* ------------------------------------------------------------------ */
+
+static uint8_t xdata FlashHdr[W25_HDR_LEN];
+static uint8_t xdata FlashCount;
+
+/* CRC16-CCITT, init 0xFFFF, poly 0x1021, MSB first, no reflection.
+ * Bitwise on purpose: a 256-entry table costs 512 B of code space and
+ * one 1024-byte frame takes only a few ms. */
+static uint16_t Flash_Crc16(const uint8_t *p, uint16_t len)
+{
+    uint16_t crc;
+    uint8_t i;
+
+    crc = 0xFFFFU;
+    while (len != 0U)
+    {
+        crc ^= (uint16_t)((uint16_t)(*p) << 8);
+        p++;
+        len--;
+        for (i = 0; i < 8U; i++)
+        {
+            if ((crc & 0x8000U) != 0U)
+            {
+                crc = (uint16_t)((crc << 1) ^ 0x1021U);
+            }
+            else
+            {
+                crc = (uint16_t)(crc << 1);
+            }
+        }
+    }
+    return crc;
+}
+
+uint8_t Watch_FlashPhotoCount(void)
+{
+    FlashCount = 0;
+    if (FlashOk == 0)
+    {
+        return 0;
+    }
+    if (Watch_FlashRead(W25_HDR_ADDR, FlashHdr, W25_HDR_LEN) != 0)
+    {
+        return 0;
+    }
+    if (FlashHdr[0] != 'W' || FlashHdr[1] != '2' ||
+        FlashHdr[2] != '5' || FlashHdr[3] != 'P')
+    {
+        return 0;
+    }
+    if (FlashHdr[4] != W25_HDR_VERSION || FlashHdr[5] > W25_PHOTO_MAX)
+    {
+        return 0;
+    }
+    FlashCount = FlashHdr[5];
+    return FlashCount;
+}
+
+uint8_t Watch_FlashPhotoRead(uint8_t idx, uint8_t *buf)
+{
+    uint16_t crc;
+    uint16_t want;
+
+    if (FlashCount == 0 || idx >= FlashCount)
+    {
+        return 1;
+    }
+    if (Watch_FlashRead(W25_PHOTO_ADDR + ((uint32_t)idx * W25_PHOTO_SLOT),
+                        buf, W25_PHOTO_SLOT) != 0)
+    {
+        return 1;
+    }
+    crc = Flash_Crc16(buf, W25_PHOTO_SLOT);
+    want = (uint16_t)FlashHdr[8U + (uint16_t)idx * 2U] |
+           (uint16_t)((uint16_t)FlashHdr[9U + (uint16_t)idx * 2U] << 8);
+    return (uint8_t)(crc != want);
 }

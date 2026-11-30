@@ -1,7 +1,7 @@
 /* Power latch, HOME/long-press handling, flashlight, battery gauge and
  * the settings record.
  *
- * Flash note: the image is ~58.6 KB of the 64 KB code space, so the
+ * Flash note: the image is ~58.5 KB of the 64 KB code space, so the
  * record lives in the last 512 B sector (0xFE00), as far from code as
  * the part allows. One record is 15 bytes, but a save always erases
  * the whole sector, which is why it only runs on shutdown and on a
@@ -24,7 +24,7 @@
 
 /* EEPROM record layout (see Watch_PowerSave).
  * Lives in the LAST 512-byte sector of the 64 KB user flash: the image
- * is ~58.6 KB, so the top sector is the furthest possible from code
+ * is ~58.5 KB, so the top sector is the furthest possible from code
  * and cannot be clobbered by growth. A code reflash wipes it, which is
  * what the optional W25Q mirror is for. */
 #define PWR_EEPROM_ADDR     0xFE00U

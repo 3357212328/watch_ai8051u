@@ -23,7 +23,8 @@ typedef enum AppMode {
     APP_UPTIMER = 6,     /* up-running timer (watch_clock.c) */
     APP_COUNTDN = 7,     /* countdown (watch_clock.c) */
     APP_DINO = 8,        /* dino runner game (watch_dino.c) */
-    APP_PLANE = 9        /* plane war game (watch_plane.c) */
+    APP_PLANE = 9,       /* plane war game (watch_plane.c) */
+    APP_PHOTOS = 10      /* photo album from the external NOR */
 } AppMode;
 
 /* Init RTC, install the framework hooks and park on the watch face.
@@ -58,6 +59,7 @@ void Watch_OpenUptimer(void);
 void Watch_OpenCountdown(void);      /* enters the countdown app (paused, armed from staging) */
 void Watch_OpenDino(void);
 void Watch_OpenPlane(void);
+void Watch_OpenPhotos(void);
 
 /* Time Set staging values (Live data of the edit windows).
  * Year is kept as the full 2000..2099 value, the rest 0..59 / 0..23. */

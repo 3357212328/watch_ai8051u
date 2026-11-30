@@ -7,6 +7,7 @@
 #include "watch_clock.h"
 #include "watch_dino.h"
 #include "watch_plane.h"
+#include "watch_photos.h"
 #include "watch_power.h"
 #include "watch_rtc.h"
 
@@ -518,6 +519,20 @@ void Watch_OpenPlane(void)
 }
 
 /*
+ * @brief "Photos" item callback: open the album stored in the W25Q.
+ *        With no chip (or an erased pack) the app shows a hint and
+ *        BACK returns to the menu.
+ */
+void Watch_OpenPhotos(void)
+{
+    WatchSWReturnPage = CurrentMenuPage;
+    Watch_Photos_Open();
+    OLED_UI_FadeoutAllArea();
+    OLED_Update();
+    WatchMode = APP_PHOTOS;
+}
+
+/*
  * @brief Modal "power off?" prompt. BACK is still held when this runs
  *        (the long press is what opened it), so the release is awaited
  *        first; only then does ENTER confirm or BACK cancel.
@@ -720,6 +735,10 @@ void Watch_Tick(void)
             if (Watch_Plane_Tick() != 0) { Watch_ExitNewApp(); }
             break;
 
+        case APP_PHOTOS:
+            if (Watch_Photos_Tick() != 0) { Watch_ExitNewApp(); }
+            break;
+
         case APP_RING:
             Watch_RingTick();
             break;
@@ -772,6 +791,10 @@ void Watch_Render(void)
     else if (WatchMode == APP_PLANE)
     {
         Watch_Plane_Render();
+    }
+    else if (WatchMode == APP_PHOTOS)
+    {
+        Watch_Photos_Render();
     }
     else
     {
