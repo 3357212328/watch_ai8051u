@@ -356,6 +356,26 @@ function weekday(y2, m, d) {
 }
 
 /* ---------------------------------------------------------------- */
+/* 3b. Clock source policy                                           */
+/* ---------------------------------------------------------------- */
+
+console.log('--- clock source policy ---');
+{
+  const TIME_SRC = readSrc('watch_time.c');
+  const m = /#define\s+WATCH_USE_X32K\s+(\d+)/.exec(TIME_SRC);
+  ok('WATCH_USE_X32K defaults to auto (2)', m && Number(m[1]) === 2,
+     m ? m[1] : 'not found');
+  ok('probe switches RTCCKS to the crystal',
+     /RTCCFG\s*&=\s*\(unsigned char\)~0x02U?/.test(TIME_SRC));
+  ok('probe has a bounded wait', /WtX32Wait\s*>=\s*50U?/.test(TIME_SRC));
+  ok('probe parks the driver on timeout', /X32KCR\s*=\s*0x00/.test(TIME_SRC));
+  ok('blocking path only for mode 1', /#if\s+WATCH_USE_X32K\s*==\s*1/.test(TIME_SRC));
+  const MAIN_SRC = readSrc('main.c');
+  ok('probe is called from the 20 ms tick', /WatchTime_X32KProbe\s*\(\s*\)/.test(MAIN_SRC));
+  ok('external RTC still wins (minute resync exists)', /Pw_RtcResync/.test(readSrc('watch_power.c')));
+}
+
+/* ---------------------------------------------------------------- */
 /* 4. 20 ms timer reload (set_timer.c algorithm)                     */
 /* ---------------------------------------------------------------- */
 

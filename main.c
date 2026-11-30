@@ -67,6 +67,9 @@ void main(void)
              * the manual drift trim when running standalone. */
             WatchTime_Discipline();
             WatchTime_TrimTick();
+            /* Pick the best clock source once a crystal answers (no-op
+             * after the first second or in modes 0/1). */
+            WatchTime_X32KProbe();
         }
         Watch_Render();
     }

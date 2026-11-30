@@ -1,13 +1,23 @@
 #include "watch_time.h"
 #include "ai_usb.h"
 
-/* Fit a 32.768 kHz crystal between the X32K pins and set this to 1 to
- * clock the RTC from it instead of the internal IRC32K. A crystal is
- * accurate to a few ppm; the internal RC is spec'd at -0.9%..+1.1% over
- * -20..65 C, i.e. up to ~40 s of drift per hour. With no crystal fitted
- * the code below waits for the oscillator and falls back to IRC32K. */
+/* Clock source selection. The RTC divider can run from the internal
+ * 32K RC (IRC32K) or from an external 32.768 kHz crystal on P5.6/P5.7.
+ * The crystal is ~50x more accurate (ppm vs 1%), so this build tries it
+ * automatically and keeps IRC32K only as the fallback:
+ *
+ *   WATCH_USE_X32K 0 = IRC32K only, never touch the crystal pins
+ *                  1 = crystal at boot, blocking (up to ~1.5 s)
+ *                  2 = auto (default): start the crystal in the
+ *                      background on the first ticks and switch the RTC
+ *                      to it when X32KST reports stable; if the flag
+ *                      never comes, park the driver and keep IRC32K
+ *
+ * A fitted DS3231/SD3078 is still the master: watch_power.c re-anchors
+ * the on-chip RTC to it once a minute, so it wins over both (it has a
+ * backup cell and its own temperature compensation). */
 #ifndef WATCH_USE_X32K
-#define WATCH_USE_X32K 0
+#define WATCH_USE_X32K 2
 #endif
 
 /* ---- USB host time base (SOF discipline) --------------------------
@@ -50,6 +60,13 @@ static unsigned char xdata WtDev;     /* last DeviceState */
 #define WATCH_TRIM_PERIOD ((unsigned int)(86400UL / (unsigned long)WATCH_TRIM_MAG))
 static unsigned char xdata WtTrimSec;  /* last RTCSEC seen by the trim */
 static unsigned int  xdata WtTrimCnt;  /* seconds since the last nudge */
+#endif
+
+#if WATCH_USE_X32K == 2
+/* Background crystal probe: 0 = not started, 1 = waiting for X32KST,
+ * 2 = decided (either switched to the crystal or parked the driver). */
+static unsigned char xdata WtX32State;
+static unsigned char xdata WtX32Wait;
 #endif
 
 /* Days per month for a non-February month */
@@ -136,7 +153,7 @@ void WatchTime_Init(void)
     EAXFR = 1;                      /* all RTC regs are XSFR (far) */
 
     src = 0;                        /* 0 = internal IRC32K, 1 = X32K */
-#if WATCH_USE_X32K
+#if WATCH_USE_X32K == 1
     {
         /* ENX32K + GAIN32K, then give the crystal time to start. A
          * 32.768 kHz blank can take several hundred ms on a cold board,
@@ -202,6 +219,50 @@ void WatchTime_Init(void)
         }
         timeout--;
     }
+}
+
+/*
+ * @brief Auto clock-source probe, one step per 20 ms tick.
+ *
+ *        WATCH_USE_X32K == 2 only. Starts the external 32.768 kHz
+ *        driver, waits up to one second for X32KST (the hardware's own
+ *        "frequency stable" flag) and, when it comes, points the RTC
+ *        divider at the crystal. If it does not, the driver is switched
+ *        off again and the RTC keeps running on IRC32K. Runs in the
+ *        background so a board without the crystal boots just as fast.
+ *
+ *        RTCCKS may be changed while the RTC runs (manual 18.1.2); the
+ *        counters keep their value and only the sub-second phase can
+ *        move, which happens within the first second after boot.
+ */
+void WatchTime_X32KProbe(void)
+{
+#if WATCH_USE_X32K == 2
+    if (WtX32State >= 2U)
+    {
+        return;
+    }
+    EAXFR = 1;                      /* X32KCR / RTCCFG are XSFR */
+    if (WtX32State == 0U)
+    {
+        X32KCR = 0xC0;              /* ENX32K + GAIN32K */
+        WtX32Wait = 0;
+        WtX32State = 1;
+        return;
+    }
+    if ((X32KCR & 0x01U) != 0U)
+    {
+        RTCCFG &= (unsigned char)~0x02U;    /* RTCCKS = 0: crystal */
+        WtX32State = 2;
+        return;
+    }
+    WtX32Wait++;
+    if (WtX32Wait >= 50U)           /* 1 s: a cold blank starts < 500 ms */
+    {
+        X32KCR = 0x00;              /* nothing fitted: park the pins */
+        WtX32State = 2;
+    }
+#endif
 }
 
 /*
