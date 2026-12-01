@@ -746,6 +746,10 @@ void Watch_Tick(void)
         default:
             break;
     }
+
+    /* Commit edited settings once the face is back up (see
+     * watch_power.c): the erase is held off menus and games. */
+    Watch_PowerAutoSave((uint8_t)(WatchMode == APP_WATCH_FACE));
 }
 
 /*
@@ -949,8 +953,10 @@ static void Watch_DrawHand(uint8_t idx, uint8_t len, uint8_t thick)
     }
 }
 
-/* 4 bar battery gauge, hidden when the reading is not usable */
-static void Watch_DrawBattery(int16_t x, int16_t y)
+/* 4 bar battery gauge, hidden when the reading is not usable.
+ * Below 3500 mV it blinks (phase != 0 hides it) so the 3.4 V auto
+ * shutdown does not arrive without warning. */
+static void Watch_DrawBattery(int16_t x, int16_t y, uint8_t phase)
 {
     unsigned int mv;
     uint8_t bars;
@@ -958,6 +964,10 @@ static void Watch_DrawBattery(int16_t x, int16_t y)
 
     mv = Watch_PowerBatteryMvCached();
     if (mv == 0)
+    {
+        return;
+    }
+    if (mv < 3500U && phase != 0U)
     {
         return;
     }
@@ -972,6 +982,20 @@ static void Watch_DrawBattery(int16_t x, int16_t y)
     {
         OLED_DrawRectangle((int16_t)(x + 2 + (int16_t)i * 3), (int16_t)(y + 2), 2, 4, OLED_FILLED);
     }
+}
+
+/* 9x8 bell, drawn only while the daily alarm is armed: a reminder on
+ * both faces that an alarm is waiting. Rectangles only, no glyph. */
+static void Watch_DrawAlarmMark(int16_t x, int16_t y)
+{
+    if (ClkAlarmEnabled == 0U)
+    {
+        return;
+    }
+    OLED_DrawRectangle((int16_t)(x + 3), y, 3, 2, OLED_FILLED);
+    OLED_DrawRectangle((int16_t)(x + 2), (int16_t)(y + 2), 5, 2, OLED_FILLED);
+    OLED_DrawRectangle(x, (int16_t)(y + 4), 9, 2, OLED_FILLED);
+    OLED_DrawRectangle((int16_t)(x + 4), (int16_t)(y + 6), 1, 1, OLED_FILLED);
 }
 
 static void Watch_RenderFaceAnalog(void)
@@ -1018,7 +1042,8 @@ static void Watch_RenderFaceAnalog(void)
     WatchFaceBuf[5] = '\0';
     OLED_ShowString(2, 3, WatchFaceBuf, OLED_6X8_HALF);
 
-    Watch_DrawBattery(108, 3);
+    Watch_DrawBattery(108, 3, (uint8_t)((t.SubSec & 0x40U) ? 1 : 0));
+    Watch_DrawAlarmMark(3, 54);
     OLED_Update();
 }
 
@@ -1081,7 +1106,8 @@ static void Watch_RenderFaceDigital(void)
     {
         OLED_DrawRectangle(14, 60, (int16_t)rail, 2, OLED_FILLED);
     }
-    Watch_DrawBattery(108, 3);
+    Watch_DrawBattery(108, 3, showColon);
+    Watch_DrawAlarmMark(3, 50);
     OLED_Update();
 }
 

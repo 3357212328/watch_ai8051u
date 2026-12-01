@@ -258,7 +258,8 @@ const REC_MAGIC = define(PWR_SRC, 'PWR_REC_MAGIC');
 const REC_VER = define(PWR_SRC, 'PWR_REC_VERSION');
 const REC_ADDR = define(PWR_SRC, 'PWR_EEPROM_ADDR');
 
-eq('record length', REC_LEN, 15);
+eq('record length', REC_LEN, 20);
+eq('legacy v1 length kept for migration', define(PWR_SRC, 'PWR_REC_LEN_V1'), 15);
 eq('record sector', REC_ADDR, 0xFE00);
 
 function recValid(rec) {
@@ -268,7 +269,7 @@ function recValid(rec) {
   return sum === rec[2];
 }
 
-function recBuild(t, bright, color, dino, plane, style) {
+function recBuild(t, bright, color, dino, plane, style, alarm) {
   const r = Buffer.alloc(REC_LEN);
   r[0] = REC_MAGIC; r[1] = REC_VER; r[2] = 0;
   r[3] = t.year; r[4] = t.month; r[5] = t.day;
@@ -276,6 +277,9 @@ function recBuild(t, bright, color, dino, plane, style) {
   r[9] = bright; r[10] = color;
   r[11] = dino & 0xFF; r[12] = dino >> 8;
   r[13] = plane; r[14] = style;
+  r[15] = alarm ? alarm.h : 7; r[16] = alarm ? alarm.m : 0;
+  r[17] = alarm && alarm.on ? 1 : 0;
+  r[18] = 1; r[19] = 0;
   let sum = 0;
   for (let i = 3; i < REC_LEN; i++) sum = (sum + r[i]) & 0xFF;
   r[2] = sum;
@@ -283,14 +287,26 @@ function recBuild(t, bright, color, dino, plane, style) {
 }
 
 {
-  const rec = recBuild({ year: 26, month: 11, day: 30, hour: 21, minute: 5, second: 42 }, 100, 1, 1234, 56, 1);
+  const rec = recBuild({ year: 26, month: 11, day: 30, hour: 21, minute: 5, second: 42 }, 100, 1, 1234, 56, 1,
+                       { h: 6, m: 30, on: 1 });
   ok('fresh record valid', recValid(rec));
+  eq('alarm hour field', rec[15], 6);
+  eq('alarm enabled field', rec[17], 1);
   const bad = Buffer.from(rec); bad[11] ^= 0x01;
   ok('single bit flip rejected', !recValid(bad));
-  const bad2 = Buffer.from(rec); bad2[1] = 0x02;
+  const bad2 = Buffer.from(rec); bad2[1] = 0x03;
   ok('version mismatch rejected', !recValid(bad2));
   const blank = Buffer.alloc(REC_LEN, 0xFF);
   ok('erased sector rejected', !recValid(blank));
+  ok('v1 records are migrated, not dropped', /Pw_RecordValidV1/.test(PWR_SRC));
+  ok('v1 record only applies the old fields', /PwRec\[1\] == PWR_REC_VERSION/.test(PWR_SRC));
+  ok('settings auto-save exists', /Watch_PowerAutoSave\(uint8_t onFace\)/.test(PWR_SRC));
+  ok('auto-save waits for the face', /onFace == 0/.test(PWR_SRC));
+  const FACE_SRC = readSrc('watch_face.c');
+  ok('alarm bell drawn on both faces',
+     /Watch_DrawAlarmMark\(3, 50\)/.test(FACE_SRC) &&
+     /Watch_DrawAlarmMark\(3, 54\)/.test(FACE_SRC));
+  ok('low battery blinks the gauge', /mv < 3500U/.test(FACE_SRC));
 }
 
 /* ---------------------------------------------------------------- */

@@ -266,7 +266,7 @@ STC 官方为 AI8051U 实验箱提供的完整 32-bit 模式示例代码，覆�
 | 模块 | 说明 |
 |------|------|
 | [watch_time.c](watch_time.c) / [.h](watch_time.h) | 片上 RTC 驱动：XSFR `0x7EFE60+` 寄存器组；**时钟源自动选最好的**——开机后前 50 个 tick 在后台探测外部 32.768K 晶振（`X32KST` 稳定标志，1 s 超时），起振就切到晶振（±20 ppm），没起振就关掉驱动继续用内部 IRC32K（±1%）；装了 DS3231/SD3078 时每分钟重锚，优先级高于两者（±2 ppm）。USB 主机在线时用 SIE 的 1ms SOF 帧计数做速率基准自动整秒纠偏（`WatchTime_Discipline`），离线时用 `WATCH_TRIM_SPD` 编译期常量补偿固定漂移（`WatchTime_TrimTick`），详见「时间精度」；INI 写默认值 2026-01-01 12:00 + `RTCCFG\|=0x01` 触发 + 轮询握手；全部 HEX 编码（非 BCD）；轮询模式无 RTC 中断（避开 0x123 向量陷阱）；`WatchTime_Set` 全字段钳位（闰年 2000–2099 用 `year%4`）并用有界等待防振荡器失效死循环 |
-| [watch_face.c](watch_face.c) / [.h](watch_face.h) | 应用状态机 `APP_WATCH_FACE / APP_MENU / APP_STOPWATCH`；表盘 = 日期（F6x8）+ 大字 HH:MM（程序化 7 段数码，20×32 px、3 px 笔画，不占字库 flash，冒号按 SSEC 位 0x40 半秒闪烁）+ 星期与秒（F6x8）+ 100 px 秒进度轨（`sec*128+SubSec` 映射）；秒表 = 同款 7 段 MM:SS + 右下厘秒（Timer11 20ms 中断钩子 `set_timer_isr` 计数器驱动，不受阻塞式刷屏导致的 tick 折叠影响，走时精确）；Settings → Analog 切到指针表盘（60 格刻度 + 时针/分针/秒针，sin/cos 查表 120 B，不用逐像素 atan2）；两种表盘右上角都画 4 格电量（每分钟采样一次） |
+| [watch_face.c](watch_face.c) / [.h](watch_face.h) | 应用状态机 `APP_WATCH_FACE / APP_MENU / APP_STOPWATCH`；表盘 = 日期（F6x8）+ 大字 HH:MM（程序化 7 段数码，20×32 px、3 px 笔画，不占字库 flash，冒号按 SSEC 位 0x40 半秒闪烁）+ 星期与秒（F6x8）+ 100 px 秒进度轨（`sec*128+SubSec` 映射）；秒表 = 同款 7 段 MM:SS + 右下厘秒（Timer11 20ms 中断钩子 `set_timer_isr` 计数器驱动，不受阻塞式刷屏导致的 tick 折叠影响，走时精确）；Settings → Analog 切到指针表盘（60 格刻度 + 时针/分针/秒针，sin/cos 查表 120 B，不用逐像素 atan2）；两种表盘右上角都画 4 格电量（每分钟采样一次，低于 3.5 V 时整格闪烁预警），闹钟开启时左下角画一个小铃铛；`Watch_Tick` 末尾调用设置自动保存 |
 | [watch_icons.c](watch_icons.c) / [.h](watch_icons.h) | 32×32 时钟 tile 图标（SSD1306 列格式，主菜单第一格） |
 | [watch_clock.c](watch_clock.c) / [.h](watch_clock.h) | 闹钟 / 日历 / 正计时 / 倒计时 / 响铃页：闹钟每日 `HH:MM:00` 匹配（连续 2 个 20ms tick 防主态撕裂、非匹配分钟重武装修正每日漏响）；日历 2000–2099 Zeller 星期；正计时/倒计时暂停态可用编码器或 Up/Down 键清零/重载；倒计时计满与闹钟共用响铃页（全屏 1Hz 反色 + P5.0 蜂鸣 2kHz 短突发，无硬件 PWM 通路软件翻转）；`Watch_ClockTick20` 由 Timer11 ISR 钩子调用（只计数/置位，禁止 OLED/延时）；游戏内不响应响铃，退出后统一触发回表盘。蜂鸣脚由 `BUZZ_IO`/`BUZZ_PIN` 宏选定：默认 P5.0（LQFP48），PDIP40 封装无 P5.0，设 `WATCH_BUZZ_P34 1` 改用 P3.4，两种取值 code 相同 |
 | [watch_dino.c](watch_dino.c) / [.h](watch_dino.h) | 小恐龙跳跃游戏：仙人掌/翼龙障碍池（池满不重置生成间距下一 tick 重试）、LCG 随机间距、计分 HUD、GAME OVER 卡（25 tick settle 防按键按住瞬间同帧重启） |
@@ -274,7 +274,7 @@ STC 官方为 AI8051U 实验箱提供的完整 32-bit 模式示例代码，覆�
 | [watch_rtc.c](watch_rtc.c) / [.h](watch_rtc.h) | 外接 RTC：DS3231(0x68) / SD3078(0x32) 探测、BCD 转换、12/24 h、清 CH/OSF、读写；没芯片时全部返回「无效」，片上 RTC 继续用 |
 | [watch_flash.c](watch_flash.c) / [.h](watch_flash.h) | 外接 W25Q：SPI0 寄存器级轮询（P1.7/P1.5/P1.6 + P5.2 片选，**模式 3**，10 MHz），JEDEC 白名单探测 + 读/页写/扇区擦（每笔传输都有超时）；0 号扇区镜像设置记录，1 号扇区存相册头，2~5 号扇区存 16 帧图片；没芯片时静默跳过 |
 | [watch_photos.c](watch_photos.c) / [.h](watch_photos.h) | 相册：从 W25Q 读 128×64 原始页格式帧（1024 B/槽，CRC16 校验），UP/编码器逆时针上一张、DOWN/ENTER/顺时针下一张，右上角显示 n/m 一秒；无芯片显示 `NO PHOTOS`，槽损坏显示 `SLOT EMPTY`；退出恢复原来的颜色模式。图片用 `tools/w25q_bins.js` 生成并烧进 W25Q |
-| [watch_power.c](watch_power.c) / [.h](watch_power.h) | P2.6 软开关自锁、长按 BACK 1.5 s 关机确认、HOME 键（P3.5）、P5.1 手电筒、内部 1.19 V 基准测电池（< 3.4 V 连续 3 分钟关机）、0xFE00 设置记录（15 B，含时间快照/亮度/深色/表盘样式/两个最高分）；外接 RTC 若报 2000 年初（备用电池失效后的默认值，年份 < 2020）按「未设置」处理，绝不用它把表倒拨 |
+| [watch_power.c](watch_power.c) / [.h](watch_power.h) | P2.6 软开关自锁、长按 BACK 1.5 s 关机确认、HOME 键（P3.5）、P5.1 手电筒、内部 1.19 V 基准测电池（< 3.4 V 连续 3 分钟关机）、0xFE00 设置记录（v2 20 B：时间快照/亮度/深色/表盘样式/两个最高分/闹钟时刻与开关/倒计时默认值；自动保存：改完设置约 2 s、回到表盘时落盘，拔电池也不丢；旧 v1 15 B 记录自动迁移）；外接 RTC 若报 2000 年初（备用电池失效后的默认值，年份 < 2020）按「未设置」处理，绝不用它把表倒拨 |
 | [oled_ui.c](oled_ui.c) | 框架扩展：进入菜单时同步物理按键快照 + `OLED_UI_OpenMenu`/顶层菜单 Back 钩子 + 30 秒空闲自动回表盘钩子 |
 | [usb_ctrl.c](usb_ctrl.c) | USB-CDC 控制台虚拟按键（每脉冲恰好一个 20ms tick）+ STC-ISP「设置RTC」对时帧增量解析（见下节）；对时成功会同步写回外接 RTC，避免下次冷启动被旧时间覆盖 |
 
@@ -365,7 +365,7 @@ USB 虚拟按键：串口控制台发送 `e`（确认）、`b`（返回）、`w`
 |------|------|------|
 | 软开关 | `watch_power.c` | 上电先把 P2.6 拉高自锁；长按 BACK 1.5 s 弹「POWER OFF?」，ENTER 确认后存盘并断电 |
 | 断电走时 | `watch_rtc.c` | 探测 DS3231(0x68) / SD3078(0x32)，读到就用它校时并每分钟重锚；没芯片时用片上 RTC + 存盘快照 |
-| 存盘 | `watch_power.c` | 15 B 记录写在 MCU 的 0xFE00 扇区；装了 W25Q 时同时镜像到 0 号扇区 |
+| 存盘 | `watch_power.c` | 20 B 记录（v2，含闹钟/倒计时）写在 MCU 的 0xFE00 扇区；装了 W25Q 时同时镜像到 0 号扇区；改设置 2 s 后自动落盘 |
 | 外接 Flash | `watch_flash.c` | SPI0（P1.4~P1.7，模式 3，10 MHz）+ P5.2 片选，第一帧后探测 JEDEC，等待全部有超时 |
 | 电池 | `watch_power.c` | 内部 1.19 V 基准测 VCC（或 P1.2 分压），每分钟一次；< 3.4 V 连续 3 次自动关机；表盘右上角 4 格电量 |
 | 手电筒 | `watch_power.c` | More → Torch 单选，P5.1 直驱 NMOS；HOME 键随时关灯 |
@@ -379,8 +379,8 @@ USB 虚拟按键：串口控制台发送 `e`（确认）、`b`（返回）、`w`
 - C89（Keil C251），所有菜单数据为定位初始化器，`MenuWindow`/`MenuPage`/`MenuItem` 字段顺序详见 `oled_ui_menudata.c` 头部注释。
 - `edata` 仅保留速度敏感变量（ISR 上下文的 `WatchTickFire`、框架类型钉死的 `Watch_Stage*` 六个暂存 int16），其余状态量在 `xdata`（超时溢出策略：优先迁 xdata）。
 - 框架契约：`OLED_UI_MainLoop()` 每帧（菜单模式由 `Watch_Render` 菜单分支驱动）、`OLED_UI_InterruptHandler()` 每 20ms tick（`Watch_Tick` 驱动）；表盘/秒表模式自行消耗全部 `USBCtrl_Take*`/`Encoder_Get`，防止虚拟脉冲泄漏进菜单。
-- 构建：`build.bat` 或 `UV4.exe -r ai8051u_templete.uvproj -j0 -o build.log`；当前（C251 警告等级 3）0 Error/0 Warning，code 56,033 + const 3,946 = **59,979 B / 64 KB**（hex 实际结束地址 `0xEA4B`，到 64 KB 末端余 5,557 B），data 8.4，edata+hdata 1932/2048，xdata 4656/32768。存盘扇区固定在 0xFE00（最后一个 512 B），代码增长不会碰到它。**烧录前建议把 STC-ISP 的「EEPROM 大小设置」改成 0.5K**（正好把 0xFE00 那 512 B 划出去，程序区 0x0000~0xFDFF 仍有 5,045 B 余量；0K 也能用）；设成 8K 时程序区只剩 56K（到 `0xE000`），比当前镜像短 2,635 B，工具就会弹「超出部分已被自动移到 EEPROM 区」——那是分区设置，不是 64 KB 用完。
-- 主机侧自检：`node tools/selftest.js` 跑 70 项（W25Q 命令序列/页边界分块/CRC16、设置记录校验、外接 RTC 信任策略、BCD 与 12/24 小时解码、Zeller 日历逐日对拍、20 ms 重装值、电池换算、时钟源选择策略、相册包与固件常量一致性）；`node tools/w25q_bins.js` 生成相册包（见 `w25q/README.md`）。
+- 构建：`build.bat` 或 `UV4.exe -r ai8051u_templete.uvproj -j0 -o build.log`；当前（C251 警告等级 3）0 Error/0 Warning，code 56,905 + const 3,946 = **60,851 B / 64 KB**（hex 实际结束地址 `0xEDB3`，到 64 KB 末端余 4,685 B），data 8.4，edata+hdata 1932/2048，xdata 4671/32768。存盘扇区固定在 0xFE00（最后一个 512 B），代码增长不会碰到它。**烧录前建议把 STC-ISP 的「EEPROM 大小设置」改成 0.5K**（正好把 0xFE00 那 512 B 划出去，程序区 0x0000~0xFDFF 仍有 4,173 B 余量；0K 也能用）；设成 8K 时程序区只剩 56K（到 `0xE000`），比当前镜像短 3,507 B，工具就会弹「超出部分已被自动移到 EEPROM 区」——那是分区设置，不是 64 KB 用完。
+- 主机侧自检：`node tools/selftest.js` 跑 79 项（W25Q 命令序列/页边界分块/CRC16、设置记录 v1/v2 校验与自动保存、外接 RTC 信任策略、BCD 与 12/24 小时解码、Zeller 日历逐日对拍、20 ms 重装值、电池换算、时钟源选择策略、表盘电量预警与闹钟标记、相册包与固件常量一致性）；`node tools/w25q_bins.js` 生成相册包（见 `w25q/README.md`）。
 - 刷新策略：`OLED_Update()` 逐页比对显存镜像，只推送内容变化的页（颜色模式真变化时强制整屏推送，保证反色闪屏不丢）；编码器在 I2C 忙等中采样，快速旋转不丢步。
 
 ## 许可证

@@ -9,7 +9,7 @@
 | `watch_data.bin` | 24 KB | `0x000000`（整片，推荐） |
 | `sector1_header.bin` | 4 KB | `0x001000`（只换图时） |
 | `sector2_5_photos.bin` | 16 KB | `0x002000`（只换图时） |
-| `sector0_settings.bin` | 4 KB | `0x000000`（可选，出厂设置记录） |
+| `sector0_settings.bin` | 4 KB | `0x000000`（可选，v2 出厂设置记录，20 B 有效） |
 
 - `watch_data.bin` 是前 24 KB 的完整镜像：0 号扇区留空（固件运行中写设置记录）、
   1 号扇区放相册头、2~5 号扇区放 16 帧图片。一次写入即可。

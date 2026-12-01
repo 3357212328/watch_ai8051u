@@ -34,9 +34,17 @@ uint8_t Watch_PowerTick(void);
  * keystroke: one save erases and reprograms a 512 B sector. */
 void Watch_PowerSave(void);
 
+/* Settings auto-save, called once per 20 ms tick. Compares the live
+ * brightness / dark mode / face style / alarm / countdown values with
+ * a snapshot and, after two quiet seconds with the watch face up
+ * (onFace != 0), commits them. Makes a battery pull or a reset lose
+ * nothing; the high scores still ride along only on a clean shutdown. */
+void Watch_PowerAutoSave(uint8_t onFace);
+
 /* Read the record back. Called once from Watch_PowerInit(). Applies
- * brightness / dark mode / high scores; time is handled separately by
- * the first tick (external RTC probe needs the I2C bus up first). */
+ * brightness / dark mode / high scores / alarm / countdown; a v1
+ * record is migrated in place. Time is handled separately by the
+ * first tick (external RTC probe needs the I2C bus up first). */
 void Watch_PowerRestore(void);
 
 /* Save, switch the torch off, release the latch, wait for the button

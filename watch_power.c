@@ -3,10 +3,10 @@
  *
  * Flash note: the image is ~58.5 KB of the 64 KB code space, so the
  * record lives in the last 512 B sector (0xFE00), as far from code as
- * the part allows. One record is 15 bytes, but a save always erases
- * the whole sector, which is why it only runs on shutdown and on a
- * low battery, never per keystroke. The optional W25Q mirror is
- * written too when the chip answers.
+ * the part allows. One record is 20 bytes, but a save always erases
+ * the whole sector, so it runs on shutdown, on a low battery, and once
+ * ~2 s after the user edits a setting (debounced). The optional W25Q
+ * mirror is written too when the chip answers.
  */
 
 #include "watch_power.h"
@@ -21,6 +21,7 @@
 #include "watch_flash.h"
 #include "watch_dino.h"
 #include "watch_plane.h"
+#include "watch_clock.h"
 
 /* EEPROM record layout (see Watch_PowerSave).
  * Lives in the LAST 512-byte sector of the 64 KB user flash: the image
@@ -28,14 +29,20 @@
  * and cannot be clobbered by growth. A code reflash wipes it, which is
  * what the optional W25Q mirror is for. */
 #define PWR_EEPROM_ADDR     0xFE00U
-#define PWR_REC_LEN         15
+#define PWR_REC_LEN         20
+#define PWR_REC_LEN_V1      15
 #define PWR_REC_MAGIC       0x5A
-#define PWR_REC_VERSION     0x01
+#define PWR_REC_VERSION     0x02
 
 /* Long press = 75 ticks of 20 ms */
 #define PWR_LONG_TICKS      75
 /* One minute of 20 ms ticks */
 #define PWR_MINUTE_TICKS    3000
+
+/* Quiet time before an edited setting is committed on its own: two
+ * seconds after the last change, and only while the watch face is up,
+ * so a menu animation is never frozen by the sector erase. */
+#define PWR_AUTOSAVE_TICKS  100
 
 /* A battery-backed chip that lost its cell reports its power-on default
  * (2000-01-01) without necessarily latching a stop flag we know how to
@@ -67,6 +74,13 @@ static uint8_t xdata PwRtcChecked;
 static uint8_t xdata PwIapValid;
 static uint8_t xdata PwRec[PWR_REC_LEN];
 static unsigned int xdata PwMv;
+
+/* Settings auto-save: snapshot of everything the record stores (except
+ * the scores, which would mean a flash erase per game over) plus the
+ * quiet-timer. PwNeedSave rewrites a migrated v1 record as v2. */
+static uint8_t xdata PwSnap[8];
+static uint8_t xdata PwAutoWait;
+static uint8_t xdata PwNeedSave;
 
 /* ------------------------------------------------------------------ */
 /* Flash (IAP)                                                         */
@@ -205,7 +219,23 @@ unsigned int Watch_PowerBatteryMvCached(void)
     return PwMv;
 }
 
-void Watch_PowerSave(void)
+/* Clamp an int16 staging value into a byte field */
+static uint8_t Pw_Clamp8(int16_t v, uint8_t lo, uint8_t hi)
+{
+    if (v < (int16_t)lo)
+    {
+        return lo;
+    }
+    if (v > (int16_t)hi)
+    {
+        return hi;
+    }
+    return (uint8_t)v;
+}
+
+/* Fill PwRec from the live state and commit it. mirror != 0 also
+ * rewrites the W25Q copy (shutdown only, see the note at the bottom). */
+static void Pw_Commit(uint8_t mirror)
 {
     WatchTime t;
     uint8_t i;
@@ -238,6 +268,14 @@ void Watch_PowerSave(void)
     PwRec[12] = (uint8_t)(Watch_Dino_GetHighScore() >> 8);
     PwRec[13] = Watch_Plane_GetHighScore();
     PwRec[14] = (uint8_t)(Watch_FaceStyle != 0);
+    /* v2: the alarm and the countdown arming values survive a power
+     * cycle. They used to live in RAM only, so every power-off lost
+     * the alarm the user had just set. */
+    PwRec[15] = Pw_Clamp8(Watch_StageAlarmHour, 0, 23);
+    PwRec[16] = Pw_Clamp8(Watch_StageAlarmMinute, 0, 59);
+    PwRec[17] = (uint8_t)(ClkAlarmEnabled != 0);
+    PwRec[18] = Pw_Clamp8(Watch_StageCountMin, 0, 99);
+    PwRec[19] = Pw_Clamp8(Watch_StageCountSec, 0, 59);
     sum = 0;
     for (i = 3; i < PWR_REC_LEN; i++)
     {
@@ -253,14 +291,22 @@ void Watch_PowerSave(void)
 
     /* Mirror to the optional external NOR. Its erase takes ~50 ms and
      * the on-chip copy is already committed, so a missing or failed
-     * chip cannot lose the record. */
-    if (Watch_FlashPresent() != 0)
+     * chip cannot lose the record. The auto-save path skips the mirror:
+     * the on-chip sector already holds the same bytes and a 50 ms stall
+     * for a chip that only protects against a code reflash is not worth
+     * freezing the face. */
+    if (mirror != 0 && Watch_FlashPresent() != 0)
     {
         if (Watch_FlashEraseSector(0UL) == 0)
         {
             (void)Watch_FlashWrite(0UL, PwRec, PWR_REC_LEN);
         }
     }
+}
+
+void Watch_PowerSave(void)
+{
+    Pw_Commit(1);
 }
 
 /* 1 when the record in PwRec passes magic + version + checksum */
@@ -281,6 +327,26 @@ static uint8_t Pw_RecordValid(void)
     return (uint8_t)(sum == PwRec[2]);
 }
 
+/* 1 when the v1 (15-byte) record in PwRec passes its old checksum.
+ * Lets an upgraded watch keep brightness, colour mode, face style and
+ * the high scores instead of resetting everything once. */
+static uint8_t Pw_RecordValidV1(void)
+{
+    uint8_t i;
+    uint8_t sum;
+
+    if (PwRec[0] != PWR_REC_MAGIC || PwRec[1] != 0x01)
+    {
+        return 0;
+    }
+    sum = 0;
+    for (i = 3; i < PWR_REC_LEN_V1; i++)
+    {
+        sum = (uint8_t)(sum + PwRec[i]);
+    }
+    return (uint8_t)(sum == PwRec[2]);
+}
+
 /* Apply a record that already sits in PwRec */
 static void Pw_ApplyRecord(void)
 {
@@ -292,6 +358,17 @@ static void Pw_ApplyRecord(void)
     Watch_Dino_SetHighScore((unsigned int)PwRec[11] | ((unsigned int)PwRec[12] << 8));
     Watch_Plane_SetHighScore(PwRec[13]);
     Watch_FaceStyle = (uint8_t)(PwRec[14] != 0);
+    /* Only a v2 record carries the alarm/countdown fields; on a freshly
+     * migrated v1 record those bytes are still 0xFF and the clock
+     * defaults stay in force. */
+    if (PwRec[1] == PWR_REC_VERSION)
+    {
+        if (PwRec[15] <= 23U) { Watch_StageAlarmHour = (int16_t)PwRec[15]; }
+        if (PwRec[16] <= 59U) { Watch_StageAlarmMinute = (int16_t)PwRec[16]; }
+        ClkAlarmEnabled = (uint8_t)(PwRec[17] != 0);
+        if (PwRec[18] <= 99U) { Watch_StageCountMin = (int16_t)PwRec[18]; }
+        if (PwRec[19] <= 59U) { Watch_StageCountSec = (int16_t)PwRec[19]; }
+    }
 }
 
 void Watch_PowerRestore(void)
@@ -306,12 +383,76 @@ void Watch_PowerRestore(void)
     {
         PwRec[i] = Pw_IapReadByte((unsigned int)(PWR_EEPROM_ADDR + i));
     }
-    if (Pw_RecordValid() == 0)
+    if (Pw_RecordValid() != 0)
+    {
+        PwIapValid = 1;
+        Pw_ApplyRecord();
+        return;
+    }
+    /* Upgrade path: accept a v1 record, then rewrite it as v2 on the
+     * first tick (early enough that a battery pull cannot lose it). */
+    if (Pw_RecordValidV1() != 0)
+    {
+        PwIapValid = 1;
+        Pw_ApplyRecord();
+        PwNeedSave = 1;
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Settings auto-save                                                 */
+/* ------------------------------------------------------------------ */
+
+/* Everything the record stores except the scores. Toggling dark mode
+ * or turning the alarm on must survive a battery pull, not just the
+ * next clean power-off. */
+static void Pw_SnapshotTake(void)
+{
+    PwSnap[0] = Pw_Clamp8(OLED_UI_Brightness, 1, 100);
+    PwSnap[1] = (uint8_t)(ColorMode != 0);
+    PwSnap[2] = (uint8_t)(Watch_FaceStyle != 0);
+    PwSnap[3] = Pw_Clamp8(Watch_StageAlarmHour, 0, 23);
+    PwSnap[4] = Pw_Clamp8(Watch_StageAlarmMinute, 0, 59);
+    PwSnap[5] = (uint8_t)(ClkAlarmEnabled != 0);
+    PwSnap[6] = Pw_Clamp8(Watch_StageCountMin, 0, 99);
+    PwSnap[7] = Pw_Clamp8(Watch_StageCountSec, 0, 59);
+}
+
+static uint8_t Pw_SnapshotSame(void)
+{
+    if (PwSnap[0] != Pw_Clamp8(OLED_UI_Brightness, 1, 100)) { return 0; }
+    if (PwSnap[1] != (uint8_t)(ColorMode != 0))             { return 0; }
+    if (PwSnap[2] != (uint8_t)(Watch_FaceStyle != 0))       { return 0; }
+    if (PwSnap[3] != Pw_Clamp8(Watch_StageAlarmHour, 0, 23))   { return 0; }
+    if (PwSnap[4] != Pw_Clamp8(Watch_StageAlarmMinute, 0, 59)) { return 0; }
+    if (PwSnap[5] != (uint8_t)(ClkAlarmEnabled != 0))       { return 0; }
+    if (PwSnap[6] != Pw_Clamp8(Watch_StageCountMin, 0, 99)) { return 0; }
+    if (PwSnap[7] != Pw_Clamp8(Watch_StageCountSec, 0, 59)) { return 0; }
+    return 1;
+}
+
+void Watch_PowerAutoSave(uint8_t onFace)
+{
+    /* A change restarts the quiet timer. The commit itself is held
+     * until the face is up, because the sector erase freezes the CPU
+     * for ~25 ms and would stutter a menu animation. */
+    if (Pw_SnapshotSame() == 0)
+    {
+        Pw_SnapshotTake();
+        PwAutoWait = PWR_AUTOSAVE_TICKS;
+        return;
+    }
+    if (PwAutoWait == 0 || onFace == 0)
     {
         return;
     }
-    PwIapValid = 1;
-    Pw_ApplyRecord();
+    PwAutoWait--;
+    if (PwAutoWait == 0)
+    {
+        /* On-chip sector only: fast enough to run between two frames,
+         * and it is the copy the boot path reads first. */
+        Pw_Commit(0);
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -464,14 +605,31 @@ uint8_t Watch_PowerTick(void)
          * mirror then restores the settings and the high scores. */
         if (PwIapValid == 0 && Watch_FlashPresent() != 0)
         {
-            if (Watch_FlashRead(0UL, PwRec, PWR_REC_LEN) == 0 &&
-                Pw_RecordValid() != 0)
+            if (Watch_FlashRead(0UL, PwRec, PWR_REC_LEN) == 0)
             {
-                Pw_ApplyRecord();
+                if (Pw_RecordValid() != 0)
+                {
+                    Pw_ApplyRecord();
+                }
+                else if (Pw_RecordValidV1() != 0)
+                {
+                    Pw_ApplyRecord();
+                    PwNeedSave = 1;
+                }
             }
         }
         Pw_TimeSync();
         PwMv = Watch_PowerBatteryMv();
+        Pw_SnapshotTake();
+    }
+
+    /* Finish a v1 -> v2 migration once the RTC and the settings are
+     * both live (the boot path itself runs before WatchTime_Init). */
+    if (PwNeedSave != 0)
+    {
+        PwNeedSave = 0;
+        Watch_PowerSave();
+        Pw_SnapshotTake();
     }
 
     /* The menu edits the flag directly; follow it here. */

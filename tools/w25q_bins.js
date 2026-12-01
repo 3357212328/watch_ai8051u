@@ -282,13 +282,15 @@ function buildPhotoArea(photos) {
 function buildSettingsSector() {
   const rec = Buffer.alloc(4096, 0xFF);
   const body = [
-    0x5A, 0x01, 0x00,        /* magic, version, checksum placeholder */
+    0x5A, 0x02, 0x00,        /* magic, version 2, checksum placeholder */
     26, 1, 1, 12, 0, 0,      /* 2026-01-01 12:00:00 */
     100,                     /* brightness */
     1,                       /* ColorMode: dark / normal display */
     0, 0,                    /* dino high score */
     0,                       /* plane high score */
-    0                        /* face style: digital */
+    0,                       /* face style: digital */
+    7, 0, 0,                 /* alarm 07:00, disabled */
+    1, 0                     /* countdown default 01:00 */
   ];
   let sum = 0;
   for (let i = 3; i < body.length; i++) sum = (sum + body[i]) & 0xFF;
