@@ -298,7 +298,6 @@ void ChangeFloatNum(float *CurrentNum, float *TargetNum, float *ErrorNum, float 
 {
     float Kp;
     float Ki;
-    float Kd;
     if (CurrentMenuPage->General_MoveStyle == UNLINEAR)
     {
         if (*CurrentNum == *TargetNum)
@@ -339,14 +338,13 @@ void ChangeFloatNum(float *CurrentNum, float *TargetNum, float *ErrorNum, float 
         }
         Kp = 0.02f * CurrentMenuPage->General_MovingSpeed;
         Ki = 0.005f * CurrentMenuPage->General_MovingSpeed;
-        Kd = 0.002f;
 
         *LastErrorNum = *ErrorNum;
         *ErrorNum = *TargetNum - *CurrentNum;
         *IntegralNum += *ErrorNum;
         /* Tick period is 0.1 s for the derivative term */
         *DerivativeNum = (*ErrorNum - *LastErrorNum) / 0.1f;
-        *CurrentNum += Kp * (*ErrorNum) + Ki * (*IntegralNum) + Kd * (*DerivativeNum);
+        *CurrentNum += Kp * (*ErrorNum) + Ki * (*IntegralNum) + 0.002f * (*DerivativeNum);
         /* Close enough counts as arrived */
         if (OLEDUI_AbsF(*TargetNum - *CurrentNum) < 0.5f)
         {
@@ -642,7 +640,6 @@ void OLED_DrawWindow(void)
          * title starts at window X + side gap, window top + top gap;
          * data value is right aligned at window right - side gap. */
         MaxLength = OLEDUI_CeilF(OLED_UI_Window.CurrentArea.Width) - 2 * CurrentWindow->Text_FontSideDistance;
-        DataLength = 0;
         DataStyle = GetWindowProbDataStyle(CurrentWindow);
         /* Show live data when a data pointer is bound */
         if (DataStyle != WINDOW_DATA_STYLE_NONE)

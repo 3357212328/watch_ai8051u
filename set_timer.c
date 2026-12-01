@@ -235,7 +235,7 @@ char get_timer_state(timer_num num)
 unsigned int get_timer_cnt(timer_num num)
 {
 	unsigned int time_tmp = 0;//定时值缓存
-	char TRx = 0;
+	char TRx;
 	switch(num)
 	{
 		case Timer0:TRx = TR0;TR0 = 0;time_tmp = ((unsigned int)TH0<<8|(unsigned int)TL0);

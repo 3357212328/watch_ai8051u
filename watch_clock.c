@@ -467,7 +467,7 @@ unsigned char Watch_Uptimer_Tick(void)
     pressBack = (unsigned char)(Key_GetBackStatus() == 0);
     pressUp = (unsigned char)(Key_GetUpStatus() == 0);
     pressDown = (unsigned char)(Key_GetDownStatus() == 0);
-    if (pressEnter == 0 && ClkUpLastEnter != 0)
+    if (usb_e != 0 || (pressEnter == 0 && ClkUpLastEnter != 0))
     {
         if (ClkUpRunning != 0) { ClkUpRunning = 0; }
         else { ClkUpRunning = 1; }

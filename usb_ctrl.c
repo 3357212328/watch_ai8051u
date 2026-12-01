@@ -31,6 +31,7 @@
 #include "usb_ctrl.h"
 #include "ai_usb.h"
 #include "watch_time.h"
+#include "watch_rtc.h"
 
 /* Staged virtual presses, cleared on take (consumed once per 20 ms
  * tick - not hot, parked in xdata per edata policy) */
@@ -68,6 +69,11 @@ static void USBCtrl_RTCCommit(void)
     t.Second = rtc_buf[7];
     t.SubSec = rtc_buf[8];
     WatchTime_Set(&t);
+    /* Mirror to the battery-backed part as well. Without this a later
+     * cold boot (or the minute re-anchor) would restore the old
+     * external time and silently undo the host sync. No-op when no
+     * module is fitted, and it also clears a latched OSF. */
+    (void)Watch_RTC_Write(&t);
     /* Keil C251 printf: %bu = unsigned char argument, zero padded. */
     printf_usb("Time set: 20%02bu-%02bu-%02bu %02bu:%02bu:%02bu\r\n",
                t.Year, t.Month, t.Day, t.Hour, t.Minute, t.Second);

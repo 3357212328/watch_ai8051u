@@ -274,9 +274,9 @@ STC 官方为 AI8051U 实验箱提供的完整 32-bit 模式示例代码，覆�
 | [watch_rtc.c](watch_rtc.c) / [.h](watch_rtc.h) | 外接 RTC：DS3231(0x68) / SD3078(0x32) 探测、BCD 转换、12/24 h、清 CH/OSF、读写；没芯片时全部返回「无效」，片上 RTC 继续用 |
 | [watch_flash.c](watch_flash.c) / [.h](watch_flash.h) | 外接 W25Q：SPI0 寄存器级轮询（P1.7/P1.5/P1.6 + P5.2 片选，**模式 3**，10 MHz），JEDEC 白名单探测 + 读/页写/扇区擦（每笔传输都有超时）；0 号扇区镜像设置记录，1 号扇区存相册头，2~5 号扇区存 16 帧图片；没芯片时静默跳过 |
 | [watch_photos.c](watch_photos.c) / [.h](watch_photos.h) | 相册：从 W25Q 读 128×64 原始页格式帧（1024 B/槽，CRC16 校验），UP/编码器逆时针上一张、DOWN/ENTER/顺时针下一张，右上角显示 n/m 一秒；无芯片显示 `NO PHOTOS`，槽损坏显示 `SLOT EMPTY`；退出恢复原来的颜色模式。图片用 `tools/w25q_bins.js` 生成并烧进 W25Q |
-| [watch_power.c](watch_power.c) / [.h](watch_power.h) | P2.6 软开关自锁、长按 BACK 1.5 s 关机确认、HOME 键（P3.5）、P5.1 手电筒、内部 1.19 V 基准测电池（< 3.4 V 连续 3 分钟关机）、0xFE00 设置记录（15 B，含时间快照/亮度/深色/表盘样式/两个最高分） |
+| [watch_power.c](watch_power.c) / [.h](watch_power.h) | P2.6 软开关自锁、长按 BACK 1.5 s 关机确认、HOME 键（P3.5）、P5.1 手电筒、内部 1.19 V 基准测电池（< 3.4 V 连续 3 分钟关机）、0xFE00 设置记录（15 B，含时间快照/亮度/深色/表盘样式/两个最高分）；外接 RTC 若报 2000 年初（备用电池失效后的默认值，年份 < 2020）按「未设置」处理，绝不用它把表倒拨 |
 | [oled_ui.c](oled_ui.c) | 框架扩展：进入菜单时同步物理按键快照 + `OLED_UI_OpenMenu`/顶层菜单 Back 钩子 + 30 秒空闲自动回表盘钩子 |
-| [usb_ctrl.c](usb_ctrl.c) | USB-CDC 控制台虚拟按键（每脉冲恰好一个 20ms tick）+ STC-ISP「设置RTC」对时帧增量解析（见下节） |
+| [usb_ctrl.c](usb_ctrl.c) | USB-CDC 控制台虚拟按键（每脉冲恰好一个 20ms tick）+ STC-ISP「设置RTC」对时帧增量解析（见下节）；对时成功会同步写回外接 RTC，避免下次冷启动被旧时间覆盖 |
 
 ### 时间精度
 
@@ -379,8 +379,8 @@ USB 虚拟按键：串口控制台发送 `e`（确认）、`b`（返回）、`w`
 - C89（Keil C251），所有菜单数据为定位初始化器，`MenuWindow`/`MenuPage`/`MenuItem` 字段顺序详见 `oled_ui_menudata.c` 头部注释。
 - `edata` 仅保留速度敏感变量（ISR 上下文的 `WatchTickFire`、框架类型钉死的 `Watch_Stage*` 六个暂存 int16），其余状态量在 `xdata`（超时溢出策略：优先迁 xdata）。
 - 框架契约：`OLED_UI_MainLoop()` 每帧（菜单模式由 `Watch_Render` 菜单分支驱动）、`OLED_UI_InterruptHandler()` 每 20ms tick（`Watch_Tick` 驱动）；表盘/秒表模式自行消耗全部 `USBCtrl_Take*`/`Encoder_Get`，防止虚拟脉冲泄漏进菜单。
-- 构建：`build.bat` 或 `UV4.exe -r ai8051u_templete.uvproj -j0 -o build.log`；当前 0 Error/0 Warning，code 56,031 + const 3,946 = **59,977 B / 64 KB**（hex 实际结束地址 `0xEA49`，余 5,559 B），data 8.4，edata+hdata 1943/2048，xdata 4656/32768。存盘扇区固定在 0xFE00（最后一个 512 B），代码增长不会碰到它。**烧录前建议把 STC-ISP 的「EEPROM 大小设置」改成 0.5K**（正好把 0xFE00 那 512 B 划出去，程序区 0x0000~0xFDFF 仍有 5,559 B 余量；0K 也能用）；设成 8K 时程序区只剩 56K（到 `0xE000`），比当前镜像短 2,633 B，工具就会弹「超出部分已被自动移到 EEPROM 区」——那是分区设置，不是 64 KB 用完。
-- 主机侧自检：`node tools/selftest.js` 跑 66 项（W25Q 命令序列/页边界分块/CRC16、设置记录校验、BCD 与 12/24 小时解码、Zeller 日历逐日对拍、20 ms 重装值、电池换算、时钟源选择策略、相册包与固件常量一致性）；`node tools/w25q_bins.js` 生成相册包（见 `w25q/README.md`）。
+- 构建：`build.bat` 或 `UV4.exe -r ai8051u_templete.uvproj -j0 -o build.log`；当前（C251 警告等级 3）0 Error/0 Warning，code 56,033 + const 3,946 = **59,979 B / 64 KB**（hex 实际结束地址 `0xEA4B`，到 64 KB 末端余 5,557 B），data 8.4，edata+hdata 1932/2048，xdata 4656/32768。存盘扇区固定在 0xFE00（最后一个 512 B），代码增长不会碰到它。**烧录前建议把 STC-ISP 的「EEPROM 大小设置」改成 0.5K**（正好把 0xFE00 那 512 B 划出去，程序区 0x0000~0xFDFF 仍有 5,045 B 余量；0K 也能用）；设成 8K 时程序区只剩 56K（到 `0xE000`），比当前镜像短 2,635 B，工具就会弹「超出部分已被自动移到 EEPROM 区」——那是分区设置，不是 64 KB 用完。
+- 主机侧自检：`node tools/selftest.js` 跑 70 项（W25Q 命令序列/页边界分块/CRC16、设置记录校验、外接 RTC 信任策略、BCD 与 12/24 小时解码、Zeller 日历逐日对拍、20 ms 重装值、电池换算、时钟源选择策略、相册包与固件常量一致性）；`node tools/w25q_bins.js` 生成相册包（见 `w25q/README.md`）。
 - 刷新策略：`OLED_Update()` 逐页比对显存镜像，只推送内容变化的页（颜色模式真变化时强制整屏推送，保证反色闪屏不丢）；编码器在 I2C 忙等中采样，快速旋转不丢步。
 
 ## 许可证

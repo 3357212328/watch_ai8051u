@@ -148,13 +148,14 @@ static void WatchTime_StartIRC32K(void)
 void WatchTime_Init(void)
 {
     unsigned long timeout;
-    unsigned char src;
 
     EAXFR = 1;                      /* all RTC regs are XSFR (far) */
 
-    src = 0;                        /* 0 = internal IRC32K, 1 = X32K */
 #if WATCH_USE_X32K == 1
     {
+        unsigned char src;          /* 0 = internal IRC32K, 1 = X32K */
+
+        src = 0;
         /* ENX32K + GAIN32K, then give the crystal time to start. A
          * 32.768 kHz blank can take several hundred ms on a cold board,
          * so the wait is generous (~1.5 s at 40 MHz, about 10 cycles
@@ -175,22 +176,28 @@ void WatchTime_Init(void)
         {
             X32KCR = 0x00;          /* no crystal fitted: park it */
         }
-    }
-#endif
-    if (src == 0)
-    {
-        WatchTime_StartIRC32K();
-    }
 
-    /* RTCCKS (RTCCFG bit1): 0 = external crystal, 1 = internal 32K */
-    if (src != 0)
-    {
-        RTCCFG &= (unsigned char)~0x02;
+        if (src == 0)
+        {
+            WatchTime_StartIRC32K();
+        }
+        /* RTCCKS (RTCCFG bit1): 0 = external crystal, 1 = internal 32K */
+        if (src != 0)
+        {
+            RTCCFG &= (unsigned char)~0x02;
+        }
+        else
+        {
+            RTCCFG = (RTCCFG & ~0x01) | 0x02;
+        }
     }
-    else
-    {
-        RTCCFG = (RTCCFG & ~0x01) | 0x02;
-    }
+#else
+    /* Mode 0 never uses the crystal; mode 2 probes it in the
+     * background (WatchTime_X32KProbe). Both boot on IRC32K, which is
+     * also what the RTC runs on when no 32.768 kHz part is fitted. */
+    WatchTime_StartIRC32K();
+    RTCCFG = (RTCCFG & ~0x01) | 0x02;
+#endif
 
     /* Default counters: 2026-01-01 12:00:00 (plain HEX codes) */
     INIYEAR  = 26;

@@ -294,8 +294,6 @@ unsigned char Watch_Dino_Tick(void)
     unsigned char exitReq;
     unsigned char sEnter, sBack, sUp, sDown;   /* 1 = held this tick   */
     unsigned char vEnter, vBack, vUp, vDown;   /* one-shot USB pulses  */
-    short vEnc;                                /* USBCtrl_TakeEncoder  */
-    short gEnc;                                /* Encoder_Get          */
     unsigned char entPress, entRel;
     unsigned char bckRel, upPress;
     unsigned char i, t, g;
@@ -307,8 +305,8 @@ unsigned char Watch_Dino_Tick(void)
     vBack  = USBCtrl_TakeBack();
     vUp    = USBCtrl_TakeUp();
     vDown  = USBCtrl_TakeDown();
-    vEnc   = USBCtrl_TakeEncoder();/* drained, deliberately unused           */
-    gEnc   = Encoder_Get();        /* drained, deliberately unused           */
+    (void)USBCtrl_TakeEncoder();   /* drained, deliberately unused */
+    (void)Encoder_Get();           /* drained, deliberately unused */
 
     /* --- 2) Live pin samples --- */
     sEnter = (unsigned char)(Key_GetEnterStatus() == 0);

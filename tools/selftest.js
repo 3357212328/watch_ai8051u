@@ -376,6 +376,24 @@ console.log('--- clock source policy ---');
 }
 
 /* ---------------------------------------------------------------- */
+/* 3b. External RTC trust policy                                     */
+/* ---------------------------------------------------------------- */
+
+console.log('--- external RTC trust ---');
+{
+  const POWER_SRC = readSrc('watch_power.c');
+  const USB_SRC = readSrc('usb_ctrl.c');
+  const MIN_YEAR = define(POWER_SRC, 'PWR_MIN_RTC_YEAR');
+  eq('never-set cutoff year', MIN_YEAR, 20);
+  ok('cold boot rejects a never-set external RTC',
+     /Watch_RTC_Read\(&t\) == 0 && t\.Year >= PWR_MIN_RTC_YEAR/.test(POWER_SRC));
+  ok('minute resync rejects a never-set external RTC',
+     /if \(ext\.Year < PWR_MIN_RTC_YEAR\)/.test(POWER_SRC));
+  ok('USB set-RTC mirrors to the external chip',
+     /Watch_RTC_Write\(&t\)/.test(USB_SRC) && /#include "watch_rtc\.h"/.test(USB_SRC));
+}
+
+/* ---------------------------------------------------------------- */
 /* 4. 20 ms timer reload (set_timer.c algorithm)                     */
 /* ---------------------------------------------------------------- */
 

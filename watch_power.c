@@ -37,6 +37,13 @@
 /* One minute of 20 ms ticks */
 #define PWR_MINUTE_TICKS    3000
 
+/* A battery-backed chip that lost its cell reports its power-on default
+ * (2000-01-01) without necessarily latching a stop flag we know how to
+ * read on every part. Treat anything before 2020 as "never set" so a
+ * dead backup cell can never yank the watch back 26 years; the on-chip
+ * default and the saved snapshot are both newer than that. */
+#define PWR_MIN_RTC_YEAR    20
+
 /* Battery thresholds, mV */
 #define PWR_LOW_MV          3400U
 #define PWR_LOW_LIMIT       3
@@ -327,12 +334,12 @@ static void Pw_TimeSync(void)
     WatchTime t;
     WatchTime cur;
 
-    if (Watch_RTC_Valid() != 0)
+    /* A chip that lost its cell and still answers with its power-on
+     * default (see PWR_MIN_RTC_YEAR) is treated like "no usable time",
+     * so the snapshot below gets a chance to be restored. */
+    if (Watch_RTC_Read(&t) == 0 && t.Year >= PWR_MIN_RTC_YEAR)
     {
-        if (Watch_RTC_Read(&t) == 0)
-        {
-            WatchTime_Set(&t);
-        }
+        WatchTime_Set(&t);
         return;
     }
     /* No external RTC: the on-chip one restarted at the compile-time
@@ -379,6 +386,10 @@ static void Pw_RtcResync(void)
     if (Watch_RTC_Read(&ext) != 0)
     {
         return;
+    }
+    if (ext.Year < PWR_MIN_RTC_YEAR)
+    {
+        return;                 /* never-set chip: do not anchor to it */
     }
     WatchTime_Read(&cur);
     diff = (int16_t)ext.Second - (int16_t)cur.Second;

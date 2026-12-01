@@ -155,9 +155,6 @@ void OLED_ClearArea(int16_t X, int16_t Y, int16_t Width, int16_t Height)
         return;
     }
 
-    Width = x_end - x_start;
-    Height = y_end - y_start;
-
     for (j = y_start; j < y_end; j++)
     {
         for (i = x_start; i < x_end; i++)
